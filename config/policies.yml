@@ -1,0 +1,12 @@
+# Product API access declaration for Cribl DNSStream.
+# Declares the Cribl Search API paths needed to query the dnscap OCSF 4003 dataset.
+# App-scoped KV store paths (/a/{appId}/kvstore/*) are granted automatically via AppUser.
+policies:
+  - object: '/m/default_search/search/jobs'
+    actions: ['GET', 'POST']
+  - object: '/m/default_search/search/jobs/*'
+    actions: ['GET', 'POST']
+  - object: '/m/default_search/search/datasets'
+    actions: ['GET']
+  - object: '/m/default_search/search/datasets/*'
+    actions: ['GET']
