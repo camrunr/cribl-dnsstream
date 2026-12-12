@@ -9,7 +9,7 @@ import {
 } from '@capra/core';
 import { ClockOutlined, ReloadOutlined } from '@capra/icons';
 import { useDnsApp } from '../context/DnsAppContext';
-import type { TimeScopeValue } from '../types/dns';
+import { TIME_WINDOW_PRESETS, type TimeScopeValue } from '../types/dns';
 
 interface Preset {
   key: string;
@@ -17,14 +17,7 @@ interface Preset {
   earliest: string;
 }
 
-const QUICK_PRESETS: Preset[] = [
-  { key: '15m', label: 'Last 15 minutes', earliest: '-15m' },
-  { key: '1h', label: 'Last 1 hour', earliest: '-1h' },
-  { key: '6h', label: 'Last 6 hours', earliest: '-6h' },
-  { key: '24h', label: 'Last 24 hours', earliest: '-24h' },
-  { key: '7d', label: 'Last 7 days', earliest: '-7d' },
-  { key: '30d', label: 'Last 30 days', earliest: '-30d' },
-];
+const QUICK_PRESETS: readonly Preset[] = TIME_WINDOW_PRESETS;
 
 function formatScopeLabel(scope: TimeScopeValue): string {
   if (scope.label) return scope.label;

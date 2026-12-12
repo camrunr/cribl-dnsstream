@@ -37,19 +37,21 @@ export function KpiCard({
           </div>
           {isLoading ? (
             <div className="dns-kpi-skeleton">
-              <Skeleton active title={{ width: '55%' }} paragraph={{ rows: 1, width: '80%' }} />
+              <Skeleton active title={{ width: '80%' }} paragraph={false} />
             </div>
           ) : (
-            <>
+            <div className="dns-kpi-value-row">
               <Text variant="metric-lg" color="default">
                 {value}
               </Text>
               {subtitle && (
-                <Text variant="body-xs-normal" color="subtle">
-                  {subtitle}
-                </Text>
+                <span className="dns-kpi-subtitle" title={subtitle}>
+                  <Text variant="body-xs-normal" color="subtle">
+                    {subtitle}
+                  </Text>
+                </span>
               )}
-            </>
+            </div>
           )}
         </div>
       </Card.Content>

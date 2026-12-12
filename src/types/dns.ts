@@ -17,6 +17,8 @@ export interface DnsAppSettings {
   dataset: string;
   ocsfFilterEnabled: boolean;
   autoRefreshSec: number; // 0 = off
+  /** Relative window dashboards load with (e.g. "-1h") */
+  defaultWindow: string;
   nxdomainWarnPct: number;
   nxdomainCritPct: number;
   latencyWarnMs: number;
@@ -31,6 +33,7 @@ export const DEFAULT_SETTINGS: DnsAppSettings = {
   dataset: 'dnscap',
   ocsfFilterEnabled: true,
   autoRefreshSec: 0,
+  defaultWindow: '-1h',
   nxdomainWarnPct: 10,
   nxdomainCritPct: 20,
   latencyWarnMs: 50,
@@ -41,14 +44,32 @@ export const DEFAULT_SETTINGS: DnsAppSettings = {
   approvedResolvers: [],
 };
 
-export const DEFAULT_TIMESCOPE: TimeScopeValue = {
-  mode: 'relative',
-  earliest: '-24h',
-  latest: 'now',
-  presetKey: '24h',
-  label: 'Last 24 hours',
-  timezoneMode: 'local',
-};
+/** Shared quick-range presets: time picker quick ranges + Settings default-window options */
+export const TIME_WINDOW_PRESETS = [
+  { key: '15m', label: 'Last 15 minutes', earliest: '-15m' },
+  { key: '1h', label: 'Last 1 hour', earliest: '-1h' },
+  { key: '6h', label: 'Last 6 hours', earliest: '-6h' },
+  { key: '24h', label: 'Last 24 hours', earliest: '-24h' },
+  { key: '7d', label: 'Last 7 days', earliest: '-7d' },
+  { key: '30d', label: 'Last 30 days', earliest: '-30d' },
+] as const;
+
+/** Build the TimeScope for a configured default window (falls back to -1h) */
+export function makeDefaultTimeScope(earliest: string): TimeScopeValue {
+  const preset =
+    TIME_WINDOW_PRESETS.find((p) => p.earliest === earliest) ??
+    TIME_WINDOW_PRESETS.find((p) => p.earliest === DEFAULT_SETTINGS.defaultWindow);
+  return {
+    mode: 'relative',
+    earliest: preset?.earliest ?? '-1h',
+    latest: 'now',
+    presetKey: preset?.key,
+    label: preset?.label,
+    timezoneMode: 'local',
+  };
+}
+
+export const DEFAULT_TIMESCOPE: TimeScopeValue = makeDefaultTimeScope(DEFAULT_SETTINGS.defaultWindow);
 
 export interface DnsSummaryRow {
   total: number;
@@ -177,6 +198,27 @@ export interface DnsDomainRow {
   clients: number;
   max_answers: number;
   types: string[] | string;
+}
+
+/** Per-hostname raw counts with first-half/second-half window split */
+export interface DnsDomainTrendRow {
+  hostname: string;
+  queries: number;
+  early?: number;
+  late?: number;
+  nxdomain: number;
+}
+
+/** Rollup of DnsDomainTrendRow to registrable base domain (apple.com, google.com, ...) */
+export interface RegisteredDomainStat {
+  domain: string;
+  queries: number;
+  early: number;
+  late: number;
+  /** Raw query count change: second half minus first half of the window */
+  delta: number;
+  nxdomain: number;
+  hostnames: number;
 }
 
 export interface DnsFailingDomainRow {

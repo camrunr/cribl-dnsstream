@@ -127,6 +127,43 @@ export function buildDomainsQuery(settings: DnsAppSettings, limit = 300, resolve
   return `${buildBaseQuery(settings, resolver)} | summarize queries=countif(activity_id==1), responses=countif(activity_id==2), noerror=countif(activity_id==2 and rcode=="NoError"), nxdomain=countif(activity_id==2 and rcode=="NXDomain"), other_err=countif(activity_id==2 and isnotnull(rcode) and rcode!="" and rcode!="NoError" and rcode!="NXDomain"), tcp=countif(connection_info.protocol_name=="tcp"), txt=countif(query.type=="TXT" and activity_id==1), clients=dcount(src_endpoint.ip), max_answers=max(${answerCountExpr}), types=values(query.type) by hostname=query.hostname | sort by queries desc | limit ${limit}`;
 }
 
+/** Resolve the midpoint of the active TimeScope as epoch seconds (null if unresolvable) */
+export function resolveMidpointEpoch(timeScope: TimeScopeValue): number | null {
+  const nowSec = Math.floor(Date.now() / 1000);
+  const toEpoch = (bound: string | number): number | null => {
+    if (typeof bound === 'number') return bound;
+    const t = bound.trim();
+    if (t === 'now' || t === '') return nowSec;
+    const m = /^-(?<num>\d+)(?<unit>[smhdw])$/.exec(t);
+    if (!m?.groups) return null;
+    const mult = { s: 1, m: 60, h: 3600, d: 86400, w: 604800 }[m.groups.unit] ?? 0;
+    return nowSec - Number(m.groups.num) * mult;
+  };
+  const earliest = toEpoch(timeScope.earliest);
+  const latest = toEpoch(timeScope.latest);
+  if (earliest === null || latest === null || latest <= earliest) return null;
+  return Math.floor((earliest + latest) / 2);
+}
+
+// Feeds the Overview registered-domain panels (common / rising / NXDomain / rare).
+// Counts per full hostname split at the window midpoint; client-side rollup to
+// registered domain happens in aggregateRegisteredDomains(). The high limit keeps
+// the rare long tail intact — truncation only kicks in on very high-cardinality windows,
+// and sort by queries desc keeps the common/rising panels exact when it does.
+export function buildDomainTrendQuery(
+  settings: DnsAppSettings,
+  timeScope: TimeScopeValue,
+  limit = 2000,
+  resolver?: string,
+): string {
+  const mid = resolveMidpointEpoch(timeScope);
+  const trendCols =
+    mid !== null
+      ? `, early=countif(activity_id==1 and _time < ${mid}), late=countif(activity_id==1 and _time >= ${mid})`
+      : '';
+  return `${buildBaseQuery(settings, resolver)} | summarize queries=countif(activity_id==1)${trendCols}, nxdomain=countif(activity_id==2 and rcode=="NXDomain") by hostname=query.hostname | sort by queries desc | limit ${limit}`;
+}
+
 export function buildFailingDomainsQuery(
   settings: DnsAppSettings,
   limit = 100,

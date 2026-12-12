@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useCallback, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type * as echarts from 'echarts';
 import {
@@ -9,10 +9,8 @@ import {
   EmptyState,
   PageHeader,
   Pill,
-  Table,
   Tag,
   Text,
-  defineColumns,
 } from '@capra/core';
 import { ArrowRight, MonitoringOutlined, SecurityScan } from '@capra/icons';
 import { useDnsApp } from '../context/DnsAppContext';
@@ -21,88 +19,17 @@ import { TimeScopeControl } from '../components/TimeScopeControl';
 import { ResolverFilterControl } from '../components/ResolverFilterControl';
 import { KpiCard } from '../components/KpiCard';
 import { ChartCard } from '../components/ChartCard';
+import { RankListCard, type RankListItem } from '../components/RankListCard';
 import {
+  aggregateRegisteredDomains,
   buildSecurityFindings,
   filterIgnoredDomains,
   formatCompactNumber,
   formatLatencyMs,
   formatPercent,
   formatShortTime,
-  normalizeTypes,
 } from '../utils/dnsSecurity';
 import { buildExplorerPath } from '../utils/explorerNavigation';
-
-interface TopDomainTableRow {
-  id: string;
-  hostname: string;
-  queries: number;
-  responses: number;
-  nxdomain: number;
-  tcp: number;
-  txt: number;
-  clients: number;
-  types: string;
-  [key: string]: unknown;
-}
-
-const topDomainColumns = defineColumns<TopDomainTableRow>([
-  {
-    id: 'hostname',
-    label: 'Hostname',
-    allowsSorting: true,
-    render: (val) => <span className="dns-mono">{String(val)}</span>,
-  },
-  {
-    id: 'queries',
-    label: 'Queries',
-    allowsSorting: true,
-    render: (val) => Number(val).toLocaleString(),
-  },
-  {
-    id: 'nxdomain',
-    label: 'NXDomain',
-    allowsSorting: true,
-    render: (val) => {
-      const n = Number(val);
-      return n > 0 ? (
-        <Pill appearance="warning" variant="muted">
-          {n.toLocaleString()}
-        </Pill>
-      ) : (
-        '0'
-      );
-    },
-  },
-  {
-    id: 'txt',
-    label: 'TXT',
-    allowsSorting: true,
-    render: (val) => Number(val).toLocaleString(),
-  },
-  {
-    id: 'tcp',
-    label: 'TCP',
-    allowsSorting: true,
-    render: (val) => Number(val).toLocaleString(),
-  },
-  {
-    id: 'types',
-    label: 'Record Types',
-    render: (val) => (
-      <div className="dns-tag-row">
-        {String(val)
-          .split(',')
-          .filter(Boolean)
-          .slice(0, 4)
-          .map((t) => (
-            <Tag key={t} size="sm" color="default">
-              {t}
-            </Tag>
-          ))}
-      </div>
-    ),
-  },
-]);
 
 export function OverviewPage() {
   const navigate = useNavigate();
@@ -193,19 +120,79 @@ export function OverviewPage() {
     };
   }, [rcodes]);
 
-  const topDomainRows = useMemo<TopDomainTableRow[]>(() => {
-    return domains.slice(0, 10).map((d) => ({
-      id: d.hostname,
-      hostname: d.hostname,
-      queries: d.queries ?? 0,
-      responses: d.responses ?? 0,
-      nxdomain: d.nxdomain ?? 0,
-      tcp: d.tcp ?? 0,
-      txt: d.txt ?? 0,
-      clients: d.clients ?? 0,
-      types: normalizeTypes(d.types).join(','),
-    }));
-  }, [domains]);
+  const openExplorerOnDomain = useCallback(
+    (domain: string, extra: Record<string, string> = {}) => {
+      const params = { hostname: `*.${domain}`, ...extra };
+      navigate(buildExplorerPath(params), { state: { explorerFilters: params } });
+    },
+    [navigate],
+  );
+
+  const domainStats = useMemo(() => aggregateRegisteredDomains(telemetry.domainTrends), [telemetry.domainTrends]);
+
+  const commonDomainItems = useMemo<RankListItem[]>(
+    () =>
+      [...domainStats]
+        .filter((d) => d.queries > 0)
+        .sort((a, b) => b.queries - a.queries)
+        .slice(0, 10)
+        .map((d) => ({
+          id: d.domain,
+          label: d.domain,
+          value: d.queries.toLocaleString(),
+          detail: `${d.hostnames.toLocaleString()} hostname${d.hostnames === 1 ? '' : 's'}`,
+          onClick: () => openExplorerOnDomain(d.domain),
+        })),
+    [domainStats, openExplorerOnDomain],
+  );
+
+  const risingDomainItems = useMemo<RankListItem[]>(
+    () =>
+      [...domainStats]
+        .filter((d) => d.delta > 0)
+        .sort((a, b) => b.delta - a.delta)
+        .slice(0, 10)
+        .map((d) => ({
+          id: d.domain,
+          label: d.domain,
+          value: `+${d.delta.toLocaleString()}`,
+          detail: `${d.early.toLocaleString()} → ${d.late.toLocaleString()} queries`,
+          onClick: () => openExplorerOnDomain(d.domain),
+        })),
+    [domainStats, openExplorerOnDomain],
+  );
+
+  const nxdomainItems = useMemo<RankListItem[]>(
+    () =>
+      [...domainStats]
+        .filter((d) => d.nxdomain > 0)
+        .sort((a, b) => b.nxdomain - a.nxdomain)
+        .slice(0, 10)
+        .map((d) => ({
+          id: d.domain,
+          label: d.domain,
+          value: d.nxdomain.toLocaleString(),
+          detail: `${d.queries.toLocaleString()} quer${d.queries === 1 ? 'y' : 'ies'}`,
+          onClick: () => openExplorerOnDomain(d.domain, { rcode: 'NXDomain' }),
+        })),
+    [domainStats, openExplorerOnDomain],
+  );
+
+  const rareDomainItems = useMemo<RankListItem[]>(
+    () =>
+      [...domainStats]
+        .filter((d) => d.queries > 0)
+        .sort((a, b) => a.queries - b.queries || a.domain.localeCompare(b.domain))
+        .slice(0, 10)
+        .map((d) => ({
+          id: d.domain,
+          label: d.domain,
+          value: d.queries.toLocaleString(),
+          detail: `${d.hostnames.toLocaleString()} hostname${d.hostnames === 1 ? '' : 's'}`,
+          onClick: () => openExplorerOnDomain(d.domain),
+        })),
+    [domainStats, openExplorerOnDomain],
+  );
 
   const openExplorer = (params: Record<string, string>) => {
     navigate(buildExplorerPath(params), { state: { explorerFilters: params } });
@@ -324,7 +311,45 @@ export function OverviewPage() {
           </div>
         </div>
 
-        {/* Row 2: Main Traffic Timeline + Response Code Mix */}
+        {/* Row 2: Registered-Domain Panels (raw counts, rolled up from full hostnames) */}
+        <div className="dns-grid-12">
+          <div className="dns-col-3">
+            <RankListCard
+              title="Top Domains"
+              description="Most queried registered domains (raw queries)"
+              items={commonDomainItems}
+              isLoading={isLoading}
+            />
+          </div>
+          <div className="dns-col-3">
+            <RankListCard
+              title="Rising Domains"
+              description="Largest query increase, 2nd vs 1st half of window"
+              items={risingDomainItems}
+              isLoading={isLoading}
+              emptyText="No domain increased over the window"
+            />
+          </div>
+          <div className="dns-col-3">
+            <RankListCard
+              title="NXDomain Hotspots"
+              description="Most NXDomain responses by registered domain"
+              items={nxdomainItems}
+              isLoading={isLoading}
+              emptyText="No NXDomain responses in window"
+            />
+          </div>
+          <div className="dns-col-3">
+            <RankListCard
+              title="Rarest Domains"
+              description="Least queried registered domains — hunting feed"
+              items={rareDomainItems}
+              isLoading={isLoading}
+            />
+          </div>
+        </div>
+
+        {/* Row 3: Main Traffic Timeline + Response Code Mix */}
         <div className="dns-grid-12">
           <div className="dns-col-8">
             <ChartCard
@@ -354,7 +379,7 @@ export function OverviewPage() {
           </div>
         </div>
 
-        {/* Row 3: Priority Security Detections + Health Posture Snapshot */}
+        {/* Row 4: Priority Security Detections + Health Posture Snapshot */}
         <div className="dns-grid-12">
           <div className="dns-col-6">
             <Card className="dns-card">
@@ -509,51 +534,6 @@ export function OverviewPage() {
           </div>
         </div>
 
-        {/* Row 4: Top Queried Domains */}
-        <Card className="dns-card">
-          <Card.Header>
-            <div className="dns-card-header-text">
-              <Card.Title variant="heading-xs">Top Queried Domains</Card.Title>
-              <Card.Description>
-                Highest-volume hostnames observed in {settings.dataset}. Click Inspect to filter raw OCSF events.
-              </Card.Description>
-            </div>
-            <Card.Action>
-              <Button
-                size="xs"
-                variant="tertiary"
-                trailingIcon={ArrowRight}
-                onClick={() => navigate('/explorer')}
-              >
-                Open Query Explorer
-              </Button>
-            </Card.Action>
-          </Card.Header>
-          <Card.Content>
-            <div className="dns-table-scroll">
-              <Table
-                items={topDomainRows}
-                columns={topDomainColumns}
-                visibleColumns={['hostname', 'queries', 'nxdomain', 'txt', 'tcp', 'types']}
-                density="compact"
-                isLoading={isLoading}
-                renderActionColumn={
-                  isLoading
-                    ? undefined
-                    : (item) => (
-                        <Button
-                          size="xs"
-                          variant="tertiary"
-                          onClick={() => openExplorer({ hostname: item.hostname })}
-                        >
-                          Inspect
-                        </Button>
-                      )
-                }
-              />
-            </div>
-          </Card.Content>
-        </Card>
       </div>
     </div>
   );

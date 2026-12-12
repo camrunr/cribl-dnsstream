@@ -14,6 +14,7 @@ import {
   ALL_RESOLVERS,
   buildClientsQuery,
   buildDomainsQuery,
+  buildDomainTrendQuery,
   buildFailingDomainsQuery,
   buildLatencyAndPairingSummaryQuery,
   buildLatencyTimeSeriesQuery,
@@ -32,6 +33,7 @@ import {
   type DnsAppSettings,
   type DnsClientRow,
   type DnsDomainRow,
+  type DnsDomainTrendRow,
   type DnsFailingDomainRow,
   type DnsLatencyPoint,
   type DnsLatencySummary,
@@ -43,11 +45,11 @@ import {
   type DnsTimeSeriesPoint,
   type DnsTransportRow,
   type DnsUnansweredSummary,
+  makeDefaultTimeScope,
   type TimeScopeValue,
 } from '../types/dns';
 
 const KV_SETTINGS_KEY = 'dnsstream/settings';
-const KV_TIMESCOPE_KEY = 'dnsstream/timescope';
 const KV_RESOLVER_FILTER_KEY = 'dnsstream/resolver-filter';
 const KV_RESOLVERS_KEY = 'dnsstream/resolvers';
 const KV_IGNORED_DOMAINS_KEY = 'dnsstream/ignored-domains';
@@ -82,6 +84,7 @@ export interface TelemetryData {
   resolverLatencies: DnsResolverLatencyRow[];
   clients: DnsClientRow[];
   domains: DnsDomainRow[];
+  domainTrends: DnsDomainTrendRow[];
   failingDomains: DnsFailingDomainRow[];
 }
 
@@ -98,6 +101,7 @@ const EMPTY_TELEMETRY: TelemetryData = {
   resolverLatencies: [],
   clients: [],
   domains: [],
+  domainTrends: [],
   failingDomains: [],
 };
 
@@ -178,9 +182,8 @@ export function DnsAppProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     let active = true;
     async function hydrate() {
-      const [savedSettings, savedScope, savedFilter, savedResolvers, savedIgnores] = await Promise.all([
+      const [savedSettings, savedFilter, savedResolvers, savedIgnores] = await Promise.all([
         kvGet<Partial<DnsAppSettings>>(KV_SETTINGS_KEY),
-        kvGet<Partial<TimeScopeValue>>(KV_TIMESCOPE_KEY),
         kvGet<string>(KV_RESOLVER_FILTER_KEY),
         kvGet<string[]>(KV_RESOLVERS_KEY),
         kvGet<string[]>(KV_IGNORED_DOMAINS_KEY),
@@ -198,7 +201,7 @@ export function DnsAppProvider({ children }: { children: React.ReactNode }) {
         );
       }
       if (savedSettings && typeof savedSettings === 'object') {
-        setSettings({
+        const merged: DnsAppSettings = {
           ...DEFAULT_SETTINGS,
           ...savedSettings,
           internalZones: Array.isArray(savedSettings.internalZones)
@@ -207,13 +210,9 @@ export function DnsAppProvider({ children }: { children: React.ReactNode }) {
           approvedResolvers: Array.isArray(savedSettings.approvedResolvers)
             ? savedSettings.approvedResolvers
             : DEFAULT_SETTINGS.approvedResolvers,
-        });
-      }
-      if (savedScope && typeof savedScope === 'object' && savedScope.earliest && savedScope.latest) {
-        setTimeScopeState({
-          ...DEFAULT_TIMESCOPE,
-          ...savedScope,
-        });
+        };
+        setSettings(merged);
+        setTimeScopeState(makeDefaultTimeScope(merged.defaultWindow));
       }
       setSettingsLoaded(true);
     }
@@ -223,9 +222,10 @@ export function DnsAppProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
+  // Time scope changes from the picker are session-local; the persisted
+  // Settings default window determines what the app loads with
   const setTimeScope = useCallback((next: TimeScopeValue) => {
     setTimeScopeState(next);
-    void kvSet(KV_TIMESCOPE_KEY, next);
   }, []);
 
   const setResolverFilter = useCallback((next: string) => {
@@ -269,15 +269,22 @@ export function DnsAppProvider({ children }: { children: React.ReactNode }) {
     });
   }, []);
 
-  const saveSettings = useCallback(async (next: DnsAppSettings): Promise<boolean> => {
-    const ok = await kvSet(KV_SETTINGS_KEY, next);
-    setSettings(next);
-    return ok;
-  }, []);
+  const saveSettings = useCallback(
+    async (next: DnsAppSettings): Promise<boolean> => {
+      const ok = await kvSet(KV_SETTINGS_KEY, next);
+      if (next.defaultWindow !== settings.defaultWindow) {
+        setTimeScopeState(makeDefaultTimeScope(next.defaultWindow));
+      }
+      setSettings(next);
+      return ok;
+    },
+    [settings.defaultWindow],
+  );
 
   const resetSettings = useCallback(async (): Promise<boolean> => {
     const ok = await kvDelete(KV_SETTINGS_KEY);
     setSettings(DEFAULT_SETTINGS);
+    setTimeScopeState(makeDefaultTimeScope(DEFAULT_SETTINGS.defaultWindow));
     return ok;
   }, []);
 
@@ -342,6 +349,7 @@ export function DnsAppProvider({ children }: { children: React.ReactNode }) {
           rcodeRows,
           qtypeRows,
           domainRows,
+          domainTrendRows,
           latencyPairingRows,
           latencySeriesRows,
           resolverRows,
@@ -355,6 +363,11 @@ export function DnsAppProvider({ children }: { children: React.ReactNode }) {
           safeRun<DnsRcodeRow>('RCodes', buildRcodeBreakdownQuery(settings, resolver), 50),
           safeRun<DnsQueryTypeRow>('Query Types', buildQueryTypeBreakdownQuery(settings, resolver), 30),
           safeRun<DnsDomainRow>('Domains', buildDomainsQuery(settings, 300, resolver), 300),
+          safeRun<DnsDomainTrendRow>(
+            'Domain Trends',
+            buildDomainTrendQuery(settings, timeScope, 2000, resolver),
+            2000,
+          ),
           safeRun<LatencyAndPairingRow>(
             'Latency & Pairing Summary',
             buildLatencyAndPairingSummaryQuery(settings, resolver),
@@ -411,6 +424,7 @@ export function DnsAppProvider({ children }: { children: React.ReactNode }) {
           resolverLatencies: resolverLatencyRows,
           clients: clientRows,
           domains: domainRows,
+          domainTrends: domainTrendRows,
           failingDomains: failingDomainRows,
         });
         hasLoadedOnce.current = true;

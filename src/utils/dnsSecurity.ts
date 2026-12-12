@@ -2,9 +2,11 @@ import type {
   DnsAppSettings,
   DnsClientRow,
   DnsDomainRow,
+  DnsDomainTrendRow,
   DnsResolverRow,
   DnsSummaryRow,
   EntropySuspect,
+  RegisteredDomainStat,
   RiskSeverity,
   SecurityFinding,
   SubdomainEnumZone,
@@ -53,6 +55,33 @@ export function extractBaseDomain(hostname: string): string {
     return parts.slice(-3).join('.');
   }
   return lastTwo;
+}
+
+/** Roll per-hostname trend rows up to registrable base domain with raw counts */
+export function aggregateRegisteredDomains(rows: DnsDomainTrendRow[]): RegisteredDomainStat[] {
+  const byDomain = new Map<
+    string,
+    { queries: number; early: number; late: number; nxdomain: number; hostnames: number }
+  >();
+
+  for (const row of rows) {
+    const host = (row.hostname ?? '').trim().toLowerCase();
+    if (!host) continue;
+    const domain = extractBaseDomain(host);
+    const entry = byDomain.get(domain) ?? { queries: 0, early: 0, late: 0, nxdomain: 0, hostnames: 0 };
+    entry.queries += row.queries ?? 0;
+    entry.early += row.early ?? 0;
+    entry.late += row.late ?? 0;
+    entry.nxdomain += row.nxdomain ?? 0;
+    entry.hostnames += 1;
+    byDomain.set(domain, entry);
+  }
+
+  const stats: RegisteredDomainStat[] = [];
+  for (const [domain, s] of byDomain.entries()) {
+    stats.push({ domain, ...s, delta: s.late - s.early });
+  }
+  return stats;
 }
 
 /** Extract the left-most subdomain portion relative to base domain */

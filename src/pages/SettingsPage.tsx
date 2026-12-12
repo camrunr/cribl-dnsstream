@@ -18,7 +18,7 @@ import {
 import { useDnsApp } from '../context/DnsAppContext';
 import { listCriblDatasets, type CriblDatasetSummary } from '../services/criblSearch';
 import { normalizeIgnorePattern } from '../utils/dnsSecurity';
-import { DEFAULT_SETTINGS, type DnsAppSettings } from '../types/dns';
+import { DEFAULT_SETTINGS, TIME_WINDOW_PRESETS, type DnsAppSettings } from '../types/dns';
 
 const REFRESH_OPTIONS = [
   { id: '0', label: 'Off (manual refresh)' },
@@ -201,6 +201,21 @@ export function SettingsPage() {
                     ))}
                   </SelectField>
                 )}
+
+                <SelectField
+                  label="Default Time Window"
+                  helperText="Time range dashboards load with. The header time picker adjusts it per session."
+                  value={draft.defaultWindow}
+                  onChange={(key) => {
+                    if (key !== null) setDraft({ ...draft, defaultWindow: String(key) });
+                  }}
+                >
+                  {TIME_WINDOW_PRESETS.map((opt) => (
+                    <SelectField.Item key={opt.earliest} id={opt.earliest} textValue={opt.label}>
+                      {opt.label}
+                    </SelectField.Item>
+                  ))}
+                </SelectField>
 
                 <SelectField
                   label="Auto-Refresh Interval"
