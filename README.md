@@ -2,6 +2,8 @@
 
 Comprehensive DNS **Health & Performance** and **Security & Threat Detection** analytics built natively on Cribl Search and Cribl Lake for **OCSF Network Activity (Category 4, Class 4003)** DNS telemetry.
 
+You can use [dnscap](https://github.com/camrunr/cribl-dnscap) to collect DNS events on Windows and Linux servers.
+
 ## Features
 
 ### Executive Overview
