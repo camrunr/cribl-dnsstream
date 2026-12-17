@@ -175,6 +175,7 @@ export function DnsAppProvider({ children }: { children: React.ReactNode }) {
   const [refreshNonce, setRefreshNonce] = useState(0);
 
   const hasLoadedOnce = useRef(false);
+  const lastScopeKey = useRef<string | null>(null);
   const lastResolverDiscovery = useRef(0);
 
   // Hydrate persisted settings, time scope, resolver filter, and the cached
@@ -308,12 +309,24 @@ export function DnsAppProvider({ children }: { children: React.ReactNode }) {
     const controller = new AbortController();
     const { signal } = controller;
 
+    // A changed scope means the previous telemetry (and its bin interval) no longer
+    // matches what's on screen — show skeletons instead of stale charts. Plain
+    // refreshes of the same scope stay subtle via isRefreshing.
+    const scopeKey = JSON.stringify([
+      settings.dataset,
+      settings.ocsfFilterEnabled,
+      timeScope.earliest,
+      timeScope.latest,
+      resolverFilter,
+    ]);
+
     async function loadAll() {
-      if (!hasLoadedOnce.current) {
+      if (!hasLoadedOnce.current || scopeKey !== lastScopeKey.current) {
         setIsLoading(true);
       } else {
         setIsRefreshing(true);
       }
+      lastScopeKey.current = scopeKey;
       setError(null);
       setPartialErrors([]);
 

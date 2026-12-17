@@ -40,6 +40,9 @@
     "createAppScriptVersion": "1.3.0"
   },
   "tags": {
-    "product": ["search", "lake"]
+    "product": [
+      "search",
+      "lake"
+    ]
   }
 }

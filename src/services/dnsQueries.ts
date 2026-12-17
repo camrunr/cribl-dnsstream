@@ -27,34 +27,42 @@ export function buildResolverListQuery(settings: DnsAppSettings): string {
   return `${buildBaseQuery(settings)} | summarize cnt=count() by resolver=dst_endpoint.ip | sort by cnt desc | limit 50`;
 }
 
-/** Choose an appropriate KQL bin interval for the active TimeScope */
+/** Resolve one TimeScope bound to epoch seconds: number, 'now'/'', or '-Nu' offset */
+function resolveBoundEpoch(bound: string | number, nowSec: number): number | null {
+  if (typeof bound === 'number') return bound;
+  const t = bound.trim();
+  if (t === 'now' || t === '') return nowSec;
+  const m = /^-(?<num>\d+)(?<unit>[smhdw])$/.exec(t);
+  if (!m?.groups) return null;
+  const mult = { s: 1, m: 60, h: 3600, d: 86400, w: 604800 }[m.groups.unit] ?? 0;
+  return nowSec - Number(m.groups.num) * mult;
+}
+
+/** Resolve the active TimeScope's span in seconds (null if unresolvable).
+ *  Uses both bounds so offset windows like "-75h to -74h" span 1h, not 75h. */
+function resolveSpanSeconds(timeScope: TimeScopeValue): number | null {
+  const nowSec = Math.floor(Date.now() / 1000);
+  const earliest = resolveBoundEpoch(timeScope.earliest, nowSec);
+  const latest = resolveBoundEpoch(timeScope.latest, nowSec);
+  if (earliest === null || latest === null || latest <= earliest) return null;
+  return Math.max(60, latest - earliest);
+}
+
+/** Choose a KQL bin interval for the active TimeScope, targeting roughly
+ *  60–300 chart points: 1h window → 1m bins, 24h → 5m, 1w → 1h. */
 export function selectBinInterval(timeScope: TimeScopeValue): string {
-  if (timeScope.mode === 'relative' && typeof timeScope.earliest === 'string') {
-    const m = /^-(?<num>\d+)(?<unit>[smhdw])$/.exec(timeScope.earliest.trim());
-    if (m?.groups) {
-      const n = Number(m.groups.num);
-      const u = m.groups.unit;
-      const totalMinutes =
-        u === 's' ? n / 60 : u === 'm' ? n : u === 'h' ? n * 60 : u === 'd' ? n * 1440 : n * 10080;
-      if (totalMinutes <= 30) return '1m';
-      if (totalMinutes <= 180) return '2m';
-      if (totalMinutes <= 720) return '5m';
-      if (totalMinutes <= 1440) return '15m';
-      if (totalMinutes <= 10080) return '1h';
-      return '6h';
-    }
-  }
-  if (typeof timeScope.earliest === 'number' && typeof timeScope.latest === 'number') {
-    const spanSec = Math.max(60, timeScope.latest - timeScope.earliest);
-    const spanMin = spanSec / 60;
-    if (spanMin <= 30) return '1m';
-    if (spanMin <= 180) return '2m';
-    if (spanMin <= 720) return '5m';
-    if (spanMin <= 1440) return '15m';
-    if (spanMin <= 10080) return '1h';
-    return '6h';
-  }
-  return '15m';
+  const spanSec = resolveSpanSeconds(timeScope);
+  if (spanSec === null) return '15m';
+  const spanMin = spanSec / 60;
+  if (spanMin <= 15) return '10s';
+  if (spanMin <= 30) return '30s';
+  if (spanMin <= 60) return '1m';
+  if (spanMin <= 180) return '2m';
+  if (spanMin <= 1440) return '5m';
+  if (spanMin <= 4320) return '15m';
+  if (spanMin <= 10080) return '1h';
+  if (spanMin <= 43200) return '4h';
+  return '1d';
 }
 
 export function buildSummaryQuery(settings: DnsAppSettings, resolver?: string): string {
@@ -130,17 +138,8 @@ export function buildDomainsQuery(settings: DnsAppSettings, limit = 300, resolve
 /** Resolve the midpoint of the active TimeScope as epoch seconds (null if unresolvable) */
 export function resolveMidpointEpoch(timeScope: TimeScopeValue): number | null {
   const nowSec = Math.floor(Date.now() / 1000);
-  const toEpoch = (bound: string | number): number | null => {
-    if (typeof bound === 'number') return bound;
-    const t = bound.trim();
-    if (t === 'now' || t === '') return nowSec;
-    const m = /^-(?<num>\d+)(?<unit>[smhdw])$/.exec(t);
-    if (!m?.groups) return null;
-    const mult = { s: 1, m: 60, h: 3600, d: 86400, w: 604800 }[m.groups.unit] ?? 0;
-    return nowSec - Number(m.groups.num) * mult;
-  };
-  const earliest = toEpoch(timeScope.earliest);
-  const latest = toEpoch(timeScope.latest);
+  const earliest = resolveBoundEpoch(timeScope.earliest, nowSec);
+  const latest = resolveBoundEpoch(timeScope.latest, nowSec);
   if (earliest === null || latest === null || latest <= earliest) return null;
   return Math.floor((earliest + latest) / 2);
 }
