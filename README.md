@@ -4,6 +4,8 @@ Comprehensive DNS **Health & Performance** and **Security & Threat Detection** a
 
 You can use [dnscap](https://github.com/camrunr/cribl-dnscap) to collect DNS events on Windows and Linux servers.
 
+![Cribl DNSStream - DNS Operations Overview](docs/dns-operations-overview.png)
+
 ## Features
 
 ### Executive Overview
